@@ -33,59 +33,6 @@ std::string Achievements::getReviewUrl(const AppId_t appId)
 	return url.str();
 }
 
-std::unordered_set<uint64_t> Achievements::getReviewersForGame(const AppId_t appId)
-{
-	auto list = std::unordered_set<uint64_t>();
-
-	auto url = getReviewUrl(appId);
-	std::string reviews;
-
-	if (Curl::downloadString(url.c_str(), reviews))
-	{
-		LOG_WARN("Failed to get reviewer list for %u!\n", appId);
-		return list;
-	}
-
-	if (!ownerBlacklist.contains(appId))
-	{
-		ownerBlacklist[appId] = std::unordered_set<uint64_t>();
-	}
-
-	//LOG_DEBUG("Downloaded reviewers %s\n", reviews.c_str());
-
-	std::regex steamIdFieldsRe("\"steamid\":\"[0-9]+\"");
-
-	auto begin = std::sregex_iterator(reviews.begin(), reviews.end(), steamIdFieldsRe);
-	auto end = std::sregex_iterator();
-
-	for (auto i = begin; i != end; ++i)
-	{
-		std::smatch steamIdMatch = *i;
-		std::string steamIdFieldStr = steamIdMatch.str();
-
-		//LOG_DEBUG("SteamId match %s\n", match.str().c_str());
-
-		std::regex idRe("[0-9]+");
-		if (!std::regex_search(steamIdFieldStr, steamIdMatch, idRe))
-		{
-			continue;
-		}
-
-		LOG_DEBUG("Extracted SteamId %s\n", steamIdMatch.str().c_str());
-
-		uint64_t steamId = std::stoull(steamIdMatch.str().c_str());
-		if (ownerBlacklist[appId].contains(steamId))
-		{
-			LOG_DEBUG("Skipping %lu for %u because it has failed before\n", steamId, appId);
-			continue;
-		}
-
-		list.emplace(steamId);
-	}
-
-	return list;
-}
-
 std::string Achievements::getCommunityUrl(const AppId_t appId)
 {
 	std::ostringstream url;
@@ -95,16 +42,15 @@ std::string Achievements::getCommunityUrl(const AppId_t appId)
 	return url.str();
 }
 
-std::unordered_set<uint64_t> Achievements::getCommunityUsersForGame(const AppId_t appId)
+std::unordered_set<uint64_t> Achievements::downloadSteamIds(const AppId_t appId, const std::string& url)
 {
 	auto list = std::unordered_set<uint64_t>();
 
-	auto url = getCommunityUrl(appId);
-	std::string community;
+	std::string response;
 
-	if (Curl::downloadString(url.c_str(), community))
+	if (Curl::downloadString(url.c_str(), response))
 	{
-		LOG_WARN("Failed to get community users for %u!\n", appId);
+		LOG_WARN("Failed to get user list for %u!\n", appId);
 		return list;
 	}
 
@@ -113,11 +59,11 @@ std::unordered_set<uint64_t> Achievements::getCommunityUsersForGame(const AppId_
 		ownerBlacklist[appId] = std::unordered_set<uint64_t>();
 	}
 
-	//LOG_DEBUG("Downloaded community users %s\n", community.c_str());
+	//LOG_DEBUG("Downloaded users %s\n", response.c_str());
 
 	std::regex steamIdFieldsRe("\"steamid\":\"[0-9]+\"");
 
-	auto begin = std::sregex_iterator(community.begin(), community.end(), steamIdFieldsRe);
+	auto begin = std::sregex_iterator(response.begin(), response.end(), steamIdFieldsRe);
 	auto end = std::sregex_iterator();
 
 	for (auto i = begin; i != end; ++i)
@@ -173,13 +119,13 @@ std::unordered_set<uint64_t> Achievements::getUsersForGame(const AppId_t appId)
 		fetchCooldowns.erase(appId);
 	}
 
-	list = getReviewersForGame(appId);
+	list = downloadSteamIds(appId, getReviewUrl(appId));
 	if (list.size() >= maxTries)
 	{
 		return list;
 	}
 
-	for (const auto& id : getCommunityUsersForGame(appId))
+	for (const auto& id : downloadSteamIds(appId, getCommunityUrl(appId)))
 	{
 		if (list.size() >= maxTries)
 		{

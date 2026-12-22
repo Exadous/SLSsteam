@@ -23,7 +23,8 @@ namespace Achievements
 	std::string getReviewUrl(const AppId_t appId);
 	std::string getCommunityUrl(const AppId_t appId);
 	std::unordered_set<uint64_t> getReviewersForGame(const AppId_t appId);
-	void addCommunityUsers(const AppId_t appId, std::unordered_set<uint64_t>& list);
+	std::unordered_set<uint64_t> getCommunityUsersForGame(const AppId_t appId);
+	std::unordered_set<uint64_t> getUsersForGame(const AppId_t appId);
 	void setCooldown(const AppId_t appId);
 
 	uint32_t tryGetPlayerStats

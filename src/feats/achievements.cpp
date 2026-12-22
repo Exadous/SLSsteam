@@ -33,39 +33,9 @@ std::string Achievements::getReviewUrl(const AppId_t appId)
 	return url.str();
 }
 
-std::string Achievements::getCommunityUrl(const AppId_t appId)
-{
-	std::ostringstream url;
-
-	url << "https://steamcommunity.com/app/" << appId << "/homecontent/"
-		<< "?numperpage=" << g_config.maxSchemaTries.copy();
-
-	return url.str();
-}
-
 std::unordered_set<uint64_t> Achievements::getReviewersForGame(const AppId_t appId)
 {
 	auto list = std::unordered_set<uint64_t>();
-	if (!g_config.maxSchemaTries.copy())
-	{
-		return list;
-	}
-
-	if (!g_pSteamEngine->getUser()->getClientUser()->loggedOn())
-	{
-		return list;
-	}
-
-	if (fetchCooldowns.contains(appId))
-	{
-		const auto now = std::chrono::system_clock::now();
-		if (now < fetchCooldowns.at(appId))
-		{
-			return list;
-		}
-
-		fetchCooldowns.erase(appId);
-	}
 
 	auto url = getReviewUrl(appId);
 	std::string reviews;
@@ -113,18 +83,21 @@ std::unordered_set<uint64_t> Achievements::getReviewersForGame(const AppId_t app
 		list.emplace(steamId);
 	}
 
-	addCommunityUsers(appId, list);
-
 	return list;
 }
 
-void Achievements::addCommunityUsers(const AppId_t appId, std::unordered_set<uint64_t>& list)
+std::string Achievements::getCommunityUrl(const AppId_t appId)
 {
-	const size_t maxTries = g_config.maxSchemaTries.copy();
-	if (list.size() >= maxTries)
-	{
-		return;
-	}
+	std::ostringstream url;
+
+	url << "https://steamcommunity.com/library/appcommunityfeed/" << appId;
+
+	return url.str();
+}
+
+std::unordered_set<uint64_t> Achievements::getCommunityUsersForGame(const AppId_t appId)
+{
+	auto list = std::unordered_set<uint64_t>();
 
 	auto url = getCommunityUrl(appId);
 	std::string community;
@@ -132,24 +105,93 @@ void Achievements::addCommunityUsers(const AppId_t appId, std::unordered_set<uin
 	if (Curl::downloadString(url.c_str(), community))
 	{
 		LOG_WARN("Failed to get community users for %u!\n", appId);
-		return;
+		return list;
 	}
 
-	std::regex accountIdRe("data-miniprofile=\"([0-9]+)\"");
+	if (!ownerBlacklist.contains(appId))
+	{
+		ownerBlacklist[appId] = std::unordered_set<uint64_t>();
+	}
 
-	auto begin = std::sregex_iterator(community.begin(), community.end(), accountIdRe);
+	//LOG_DEBUG("Downloaded community users %s\n", community.c_str());
+
+	std::regex steamIdFieldsRe("\"steamid\":\"[0-9]+\"");
+
+	auto begin = std::sregex_iterator(community.begin(), community.end(), steamIdFieldsRe);
 	auto end = std::sregex_iterator();
 
-	for (auto i = begin; i != end && list.size() < maxTries; ++i)
+	for (auto i = begin; i != end; ++i)
 	{
-		const uint64_t steamId = 0x0110000100000000 + std::stoull((*i)[1].str());
-		if (!ownerBlacklist[appId].contains(steamId))
+		std::smatch steamIdMatch = *i;
+		std::string steamIdFieldStr = steamIdMatch.str();
+
+		//LOG_DEBUG("SteamId match %s\n", match.str().c_str());
+
+		std::regex idRe("[0-9]+");
+		if (!std::regex_search(steamIdFieldStr, steamIdMatch, idRe))
 		{
-			list.emplace(steamId);
+			continue;
 		}
+
+		LOG_DEBUG("Extracted SteamId %s\n", steamIdMatch.str().c_str());
+
+		uint64_t steamId = std::stoull(steamIdMatch.str().c_str());
+		if (ownerBlacklist[appId].contains(steamId))
+		{
+			LOG_DEBUG("Skipping %lu for %u because it has failed before\n", steamId, appId);
+			continue;
+		}
+
+		list.emplace(steamId);
+	}
+
+	return list;
+}
+
+std::unordered_set<uint64_t> Achievements::getUsersForGame(const AppId_t appId)
+{
+	auto list = std::unordered_set<uint64_t>();
+	const size_t maxTries = g_config.maxSchemaTries.copy();
+	if (!maxTries)
+	{
+		return list;
+	}
+
+	if (!g_pSteamEngine->getUser()->getClientUser()->loggedOn())
+	{
+		return list;
+	}
+
+	if (fetchCooldowns.contains(appId))
+	{
+		const auto now = std::chrono::system_clock::now();
+		if (now < fetchCooldowns.at(appId))
+		{
+			return list;
+		}
+
+		fetchCooldowns.erase(appId);
+	}
+
+	list = getReviewersForGame(appId);
+	if (list.size() >= maxTries)
+	{
+		return list;
+	}
+
+	for (const auto& id : getCommunityUsersForGame(appId))
+	{
+		if (list.size() >= maxTries)
+		{
+			break;
+		}
+
+		list.emplace(id);
 	}
 
 	LOG_DEBUG("Found %lu users to try for %u\n", list.size(), appId);
+
+	return list;
 }
 
 void Achievements::setCooldown(const AppId_t appId)
@@ -226,9 +268,9 @@ uint32_t Achievements::sendAndRecvGetPlayerStats
 		preferredOwners.erase(send->appid());
 	}
 
-	const auto reviewers = getReviewersForGame(send->appid());
+	const auto users = getUsersForGame(send->appid());
 
-	for (const auto& id : reviewers)
+	for (const auto& id : users)
 	{
 		const uint32_t res = tryGetPlayerStats(serviceTransport, serviceName, send, recv, id);
 		if (res)
@@ -307,9 +349,9 @@ uint32_t Achievements::sendAndRecvGetUserStats(CAPIJob* job, CProtoBufMsgBase* s
 		preferredOwners.erase(appId);
 	}
 
-	const auto reviewers = getReviewersForGame(sendBdy->game_id());
+	const auto users = getUsersForGame(sendBdy->game_id());
 
-	for (const auto& id : reviewers)
+	for (const auto& id : users)
 	{
 		const uint32_t ret = tryGetUserStats(job, send, timeOut, recv, targetType, id);
 		if (ret)

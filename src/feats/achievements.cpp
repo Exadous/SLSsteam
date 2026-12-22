@@ -37,7 +37,8 @@ std::string Achievements::getCommunityUrl(const AppId_t appId)
 {
 	std::ostringstream url;
 
-	url << "https://steamcommunity.com/library/appcommunityfeed/" << appId;
+	url << "https://steamcommunity.com/library/appcommunityfeed/" << appId
+		<< "?rgSections%5B%5D=1";
 
 	return url.str();
 }

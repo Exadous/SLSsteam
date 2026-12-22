@@ -113,24 +113,34 @@ std::unordered_set<uint64_t> Achievements::getReviewersForGame(const AppId_t app
 		list.emplace(steamId);
 	}
 
+	addCommunityUsers(appId, list);
+
+	return list;
+}
+
+void Achievements::addCommunityUsers(const AppId_t appId, std::unordered_set<uint64_t>& list)
+{
 	const size_t maxTries = g_config.maxSchemaTries.copy();
 	if (list.size() >= maxTries)
 	{
-		return list;
+		return;
 	}
 
-	url = getCommunityUrl(appId);
+	auto url = getCommunityUrl(appId);
 	std::string community;
 
 	if (Curl::downloadString(url.c_str(), community))
 	{
 		LOG_WARN("Failed to get community users for %u!\n", appId);
-		return list;
+		return;
 	}
 
 	std::regex accountIdRe("data-miniprofile=\"([0-9]+)\"");
 
-	for (auto i = std::sregex_iterator(community.begin(), community.end(), accountIdRe); i != end && list.size() < maxTries; ++i)
+	auto begin = std::sregex_iterator(community.begin(), community.end(), accountIdRe);
+	auto end = std::sregex_iterator();
+
+	for (auto i = begin; i != end && list.size() < maxTries; ++i)
 	{
 		const uint64_t steamId = 0x0110000100000000 + std::stoull((*i)[1].str());
 		if (!ownerBlacklist[appId].contains(steamId))
@@ -140,8 +150,6 @@ std::unordered_set<uint64_t> Achievements::getReviewersForGame(const AppId_t app
 	}
 
 	LOG_DEBUG("Found %lu users to try for %u\n", list.size(), appId);
-
-	return list;
 }
 
 void Achievements::setCooldown(const AppId_t appId)

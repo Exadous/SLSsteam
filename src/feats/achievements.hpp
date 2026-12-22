@@ -21,6 +21,7 @@ namespace Achievements
 	extern std::unordered_map<AppId_t, std::unordered_set<uint64_t>> ownerBlacklist;
 
 	std::string getReviewUrl(const AppId_t appId);
+	std::string getCommunityUrl(const AppId_t appId);
 	std::unordered_set<uint64_t> getReviewersForGame(const AppId_t appId);
 	void setCooldown(const AppId_t appId);
 

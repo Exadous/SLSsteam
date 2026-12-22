@@ -33,6 +33,16 @@ std::string Achievements::getReviewUrl(const AppId_t appId)
 	return url.str();
 }
 
+std::string Achievements::getCommunityUrl(const AppId_t appId)
+{
+	std::ostringstream url;
+
+	url << "https://steamcommunity.com/app/" << appId << "/homecontent/"
+		<< "?numperpage=" << g_config.maxSchemaTries.copy();
+
+	return url.str();
+}
+
 std::unordered_set<uint64_t> Achievements::getReviewersForGame(const AppId_t appId)
 {
 	auto list = std::unordered_set<uint64_t>();
@@ -109,7 +119,7 @@ std::unordered_set<uint64_t> Achievements::getReviewersForGame(const AppId_t app
 		return list;
 	}
 
-	url = "https://steamcommunity.com/app/" + std::to_string(appId) + "/homecontent/?appHubSubSection=1&numperpage=30&browsefilter=toprated";
+	url = getCommunityUrl(appId);
 	std::string community;
 
 	if (Curl::downloadString(url.c_str(), community))
